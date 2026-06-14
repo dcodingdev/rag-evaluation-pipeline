@@ -1,0 +1,6 @@
+{
+  "iter": "iter_0_baseline",
+  "faithfulness": 0.426,
+  "answer_relevancy": 0.356,
+  "context_recall": 0.766
+}

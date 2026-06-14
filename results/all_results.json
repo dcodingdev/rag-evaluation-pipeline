@@ -1,0 +1,47 @@
+[
+  {
+    "iter": "iter_0_baseline",
+    "chunking": "fixed",
+    "chunk_size": 512,
+    "chunk_overlap": 0,
+    "faithfulness": 0.426,
+    "answer_relevancy": 0.356,
+    "context_recall": 0.766
+  },
+  {
+    "iter": "iter_1_overlap",
+    "chunking": "recursive",
+    "chunk_size": 512,
+    "chunk_overlap": 50,
+    "faithfulness": 0.452,
+    "answer_relevancy": 0.321,
+    "context_recall": 0.701
+  },
+  {
+    "iter": "iter_2_smallchunk",
+    "chunking": "recursive",
+    "chunk_size": 256,
+    "chunk_overlap": 50,
+    "faithfulness": 0.495,
+    "answer_relevancy": 0.307,
+    "context_recall": 0.736
+  },
+  {
+    "iter": "iter_3_hybrid",
+    "chunking": "recursive",
+    "chunk_size": 256,
+    "chunk_overlap": 50,
+    "faithfulness": 0.483,
+    "answer_relevancy": 0.323,
+    "context_recall": 0.789
+  },
+  {
+    "iter": "iter_4_rerank",
+    "chunking": "recursive",
+    "chunk_size": 256,
+    "chunk_overlap": 50,
+    "faithfulness": 0.536,
+    "answer_relevancy": 0.307,
+    "context_recall": 0.790
+  }
+]
