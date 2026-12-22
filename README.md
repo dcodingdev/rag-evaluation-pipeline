@@ -1,157 +1,162 @@
 # RAG EvalLoop
 
-**A self-scoring RAG pipeline that benchmarks 5 retrieval strategies against 3 evaluation metrics — built and run entirely on free infrastructure (Google Colab T4 + Ollama).**
+**A benchmarked RAG pipeline and interactive Streamlit app for querying your own PDFs — combining recursive chunking, hybrid BM25 + vector search (RRF), Jina cross-encoder reranking, `fastembed` CPU embeddings, and Groq LLM generation.**
 
-![Python](https://img.shields.io/badge/Python-3.12-blue)
-![RAGAS](https://img.shields.io/badge/RAGAS-0.2-orange)
-![ChromaDB](https://img.shields.io/badge/ChromaDB-vector%20store-green)
-![Ollama](https://img.shields.io/badge/Ollama-local%20LLM-black)
+![Python](https://img.shields.io/badge/Python-3.11-blue)
+![Streamlit](https://img.shields.io/badge/Streamlit-App-FF4B4B)
+![RAGAS](https://img.shields.io/badge/RAGAS-Evaluated-orange)
+![ChromaDB](https://img.shields.io/badge/ChromaDB-Benchmark_Index-green)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
 ---
 
-## Results
+## What the App Does
 
-200 synthetic QA pairs evaluated across 5 retrieval configurations. One variable changed per iteration.
-
-| Iteration | Strategy | Faithfulness | Answer Relevancy | Context Recall |
-|---|---|---:|---:|---:|
-| 0 — Baseline | Fixed chunks (512/0), vector search | 0.426 | 0.356 | 0.766 |
-| 1 — Overlap | Recursive chunks (512/50), vector search | 0.452 | 0.321 | 0.701 |
-| 2 — Small chunks | Recursive chunks (256/50), vector search | 0.495 | 0.307 | 0.736 |
-| 3 — Hybrid | Recursive chunks (256/50), BM25 + RRF | 0.483 | 0.323 | 0.789 |
-| **4 — Reranked** | Recursive chunks (256/50), hybrid + Jina reranker | **0.536** | 0.307 | **0.790** |
-
-**Net improvement, baseline → final:** Faithfulness **+25.8%**, Context Recall **+3.1%**.
+- **Try it tab (`app.py` + `upload_index.py`):** Upload up to **3 text PDFs** (**10 MB** each, **40 pages** total, **1,500 chunks** max) or click **Use the sample document** (`sample_docs/rag_evalloop_overview.pdf`), and ask questions with retrieved-chunk inspection and retrieval/generation timing.
+- **Side-by-side comparison:** Optionally build both the **Final pipeline** (`recursive` `256/50` chunks, hybrid BM25 + vector RRF `top_k=50`, Jina rerank to `5`) and **Baseline pipeline** (`fixed` `512/0` chunks, vector-only `top_k=5`) to compare answers and latency on the same question.
+- **Session-only storage & quota guards:** Uploaded PDFs are indexed in memory (`MemoryCollection`, squared-L2) for the current browser session only — nothing is written to disk. Live calls are capped at **6 questions per session** and **`DAILY_CAP` (default `80`) per day**.
+- **Benchmarks tab:** Displays all three benchmark runs from `benchmark/results/summary.json`.
 
 ---
 
-## The Core Finding
+## Benchmark Results
 
-Standard RAG retrieval faces a tradeoff: **widening retrieval improves recall but adds noise that hurts faithfulness**. Narrowing retrieval does the opposite. Iterations 1–3 confirm this — context recall and faithfulness move in opposite directions as retrieval changes.
+Evaluated on 200 synthetic QA pairs across 5 retrieval configurations (see [`benchmark/README.md`](benchmark/README.md) to re-run):
 
-Iteration 4 breaks the tradeoff: retrieve wide (top-50 via hybrid search) for recall, then rerank to top-5 with a cross-encoder for precision. Both metrics improve together for the first time.
+### Run 1: Original local stack
+*200 synthetic questions. Generator `llama3.2` (Ollama), embeddings `nomic-embed-text` (Ollama), judge `qwen2.5:3b`, RAGAS 0.2.*
 
-> Generator (Meta Llama 3.2) and judge (Alibaba Qwen2.5) are different model families — this avoids the self-evaluation bias that comes from a model scoring its own output.
+| Iteration | Faithfulness | Answer relevancy | Context recall |
+|---|---:|---:|---:|
+| 0 Baseline | 0.426 | 0.356 | 0.766 |
+| 1 Overlap | 0.452 | 0.321 | 0.701 |
+| 2 Small chunks | 0.495 | 0.307 | 0.736 |
+| 3 Hybrid | 0.483 | 0.323 | 0.789 |
+| 4 Reranked | 0.536 | 0.307 | 0.790 |
+
+### Run 2: Re-validated with production embeddings
+*Same 200 questions. Local `llama3.2` generator, `fastembed` (`nomic-ai/nomic-embed-text-v1.5`) instead of Ollama embeddings, judge `qwen2.5:3b`, RAGAS 0.4.4.*
+
+| Iteration | Faithfulness | Answer relevancy | Context recall |
+|---|---:|---:|---:|
+| 0 Baseline | 0.536 | 0.499 | 0.691 |
+| 2 Small chunks | 0.542 | 0.430 | 0.789 |
+| 3 Hybrid | 0.530 | 0.477 | 0.832 |
+| 4 Reranked | 0.509 | 0.519 | 0.825 |
+
+### Live generator spot-check
+*Final pipeline only, first 50 questions, generator Groq `openai/gpt-oss-20b`, judge `qwen2.5:3b`.*
+
+| Iteration | Faithfulness | Answer relevancy | Context recall |
+|---|---:|---:|---:|
+| 4 Reranked | 0.544 | 0.770 | 0.808 |
+
+### Key Takeaways & Limits
+
+- **Retrieval recall improved:** In Run 2, context recall rose from **0.691** (baseline) to **0.832** (hybrid). Smaller chunks gave most of the gain and BM25 added the rest.
+- **Reranking was mixed:** Faithfulness changed by `+0.053` in Run 1 and `-0.021` in Run 2 — small deltas within the noise of a 3B judge on 200 synthetic questions.
+- **Generator size drove Answer Relevancy:** Switching from local `llama3.2` to hosted `openai/gpt-oss-20b` raised answer relevancy from `~0.52` to **0.770** with the same retrieval pipeline (50-question spot-check).
+- **Limits:** Single runs on synthetic questions generated from the same 6 papers. Compare numbers within a run rather than across runs (embedder and RAGAS versions differ between Run 1 and Run 2).
 
 ---
 
-## Architecture
+## Architecture & Tech Stack
 
+```text
+Uploaded PDFs → PyMuPDF → LangChain splitters → fastembed (nomic-embed-text-v1.5, CPU)
+                                                        │
+Question ──► query.py ◄── BM25 + L2 Vector + RRF ◄──────┘
+                │
+                ├── Jina Reranker v2 (top-50 → top-5)
+                ▼
+         Groq (openai/gpt-oss-20b) ──► Streamlit UI
 ```
-PDFs → PyMuPDF → LangChain splitter → nomic-embed-text → ChromaDB
-                                                              │
-testset.json ──► query.py ◄── BM25 + vector + RRF ◄──────────┘
-                    │              │
-                    │         Jina Reranker v2 (top-50 → top-5)
-                    ▼
-              llama3.2 (generate)
-                    │
-                    ▼
-              RAGAS + Qwen2.5:3b (judge)
-                    │
-                    ▼
-              results/iter_N.json
-```
 
----
-
-## Tech Stack
-
-| Layer | Tool | Why |
+| Layer | Tool | Purpose |
 |---|---|---|
-| PDF parsing | PyMuPDF | Fast, no system dependencies |
-| Chunking | LangChain (`CharacterTextSplitter`, `RecursiveCharacterTextSplitter`) | Swappable via config, no code change between iterations |
-| Embeddings | `nomic-embed-text` (Ollama) | Local, 274MB, strong MTEB score |
-| Vector store | ChromaDB | In-process, persistent, zero infra |
-| Keyword search | BM25 (`rank-bm25`) | Catches exact terms embeddings miss |
-| Hybrid merge | Reciprocal Rank Fusion (hand-written) | No score calibration needed |
-| Reranking | Jina Reranker v2 | Cross-encoder, free tier, REST API |
-| Generation | `llama3.2` (Ollama) | Local, zero API cost, no rate limits |
-| Evaluation | RAGAS 0.2 | Industry-standard RAG metrics |
-| Judge LLM | `qwen2.5:3b` (Ollama) | Different architecture from generator — avoids self-eval bias |
-| Compute | Google Colab T4 GPU | Free, 16GB VRAM, fully local stack |
-
----
-
-## Evaluation Metrics
-
-- **Faithfulness** — Are the claims in the answer supported by the retrieved context? Low score = hallucination.
-- **Answer Relevancy** — Does the answer address the actual question? Low score = off-topic response.
-- **Context Recall** — Did retrieval surface the chunks needed to answer correctly? Low score = retrieval failure regardless of generation quality.
+| UI | Streamlit (`app.py`) | PDF upload, side-by-side comparison, benchmark tables |
+| PDF parsing | PyMuPDF (`pymupdf`) | Fast text extraction from uploaded PDFs |
+| Chunking | `langchain-text-splitters` | Fixed `512/0` (baseline) vs. recursive `256/50` (final) |
+| Embeddings | `fastembed` (`nomic-ai/nomic-embed-text-v1.5`) | Local CPU embeddings via ONNX Runtime (`768`-dim) |
+| Vector search | `MemoryCollection` (`upload_index.py`) / ChromaDB (`ingest.py`) | Squared-L2 nearest neighbours (session-scoped in app; persistent in benchmark) |
+| Keyword search | `rank-bm25` (`BM25Okapi`) + RRF | Exact term matching merged via Reciprocal Rank Fusion |
+| Reranking | Jina Reranker v2 (`jina-reranker-v2-base-multilingual`) | Cross-encoder rerank from top-50 to top-5 (falls back to hybrid order if unavailable) |
+| Generation | Groq (`openai/gpt-oss-20b`) | Hosted LLM answer generation (`Ollama` supported for local runs) |
 
 ---
 
 ## Project Structure
 
-```
-rag-evalloop/
-├── config.py              # all parameters + 5 iteration configs
-├── ingest.py              # PDF → chunks → embeddings → ChromaDB
-├── query.py               # retrieval (vector / hybrid / reranked) + generation
-├── evaluate.py             # RAGAS scoring → results/iter_N.json
-├── generate_testset.py    # one-time: LLM-generated 200 QA pairs
-├── run_all.py              # runs all 5 iterations, resumes on crash
-├── data/
-│   ├── raw/                # source PDFs (6 papers, 157 pages)
-│   └── testset.json        # 200 synthetic QA pairs
-└── results/
-    ├── iter_0_baseline.json
-    ├── iter_1_overlap.json
-    ├── iter_2_smallchunk.json
-    ├── iter_3_hybrid.json
-    ├── iter_4_rerank.json
-    └── all_results.json
+```text
+rag-eval-project/
+├── app.py                   # Streamlit app (Try it + Benchmarks tabs)
+├── upload_index.py          # Session-only PDF reading, chunking, and L2 vector index
+├── query.py                 # Retrieval (vector / hybrid RRF / Jina rerank) + Groq / Ollama LLM calls
+├── embeddings.py            # Shared embedding helper (fastembed or Ollama)
+├── config.py                # Pipeline configs, model names, and env defaults
+├── ingest.py                # Batch PDF ingestion into persistent ChromaDB
+├── requirements.txt         # App runtime dependencies
+├── sample_docs/
+│   └── rag_evalloop_overview.pdf
+├── .streamlit/
+│   └── secrets.toml         # API keys & DAILY_CAP (local, git-ignored)
+└── benchmark/               # Offline RAGAS evaluation scripts & results (not imported by app.py)
+    ├── README.md
+    ├── requirements.txt
+    ├── ingest.py
+    ├── evaluate.py
+    ├── run_iteration.py
+    ├── make_sample_pdf.py
+    └── results/
+        └── summary.json
 ```
 
 ---
 
-## Running It
+## Running Locally
+
+> **Python 3.11** is recommended so `pip` installs prebuilt wheels for pinned dependencies (`chromadb==0.5.23`, `pymupdf==1.24.10`, `tokenizers<=0.20.3`).
+
+### 1. Create a virtual environment and install dependencies
+
+**Windows (PowerShell):**
+```powershell
+py -3.11 -m venv venv
+.\venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+**macOS / Linux:**
+```bash
+python3.11 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+```
+
+### 2. Configure `.streamlit/secrets.toml`
+
+Create `.streamlit/secrets.toml` (already listed in `.gitignore`):
+
+```toml
+GROQ_API_KEY = "your-groq-api-key"   # Required for live Q&A
+JINA_API_KEY = "your-jina-api-key"   # Optional: enables Jina reranker (falls back to hybrid order if unset)
+HF_TOKEN = ""                        # Optional: faster Hugging Face model downloads
+DAILY_CAP = 80                       # Daily live-query cap across all sessions
+```
+
+### 3. Start the Streamlit app
 
 ```bash
-# 1. Open Google Colab → Runtime → change to T4 GPU
-
-# 2. Install Ollama and pull models
-curl -fsSL https://ollama.com/install.sh | sh
-ollama pull llama3.2
-ollama pull nomic-embed-text
-ollama pull qwen2.5:3b
-
-# 3. Install dependencies
-pip install pymupdf chromadb langchain langchain-ollama \
-            langchain-text-splitters ragas datasets rank-bm25
-
-# 4. Upload PDFs to data/raw/
-
-# 5. Generate the eval testset (once)
-python generate_testset.py
-
-# 6. Run all 5 iterations
-python run_all.py
+streamlit run app.py
 ```
 
-`run_all.py` checkpoints after every iteration — safe to interrupt and resume.
+The first indexing run downloads `nomic-ai/nomic-embed-text-v1.5` (`~522 MB`) via `fastembed` and caches it locally.
 
 ---
 
-## Iteration Log
+## Re-running the Benchmarks
 
-| # | Change | Hypothesis | Result |
-|---|---|---|---|
-| 0 | Baseline: fixed 512-token chunks, vector search only | Establish reference point | Faithfulness 0.426, Recall 0.766 |
-| 1 | Switch to recursive splitter, add 50-token overlap | Prevent answer-critical sentences being cut at chunk boundaries | Faithfulness +6.1%, Recall −8.5% |
-| 2 | Halve chunk size to 256 tokens | Denser, more focused context improves grounding | Best faithfulness (0.495), recall dropped |
-| 3 | Add BM25 keyword search, merge with RRF | Catch exact terms (names, citations) embeddings miss | Best recall (0.789), faithfulness dipped |
-| 4 | Add Jina cross-encoder reranker on hybrid candidates | Retrieve wide for recall, rerank for precision — resolve the tradeoff | **Both metrics improved together**: faithfulness 0.536, recall 0.790 |
-
----
-
-## What I'd Do Next
-
-- Swap `llama3.2` generator for a larger model to address the flat Answer Relevancy score (~0.31 across all iterations) — likely a generation quality ceiling, not a retrieval issue
-- Scale testset beyond 200 pairs and test statistical significance of score deltas
-- Add a 6th iteration testing query rewriting/expansion before retrieval
-- Add latency benchmarking per iteration — reranking adds an API round trip
+All offline RAGAS evaluation scripts live under [`benchmark/`](benchmark/README.md) and are not needed to run or deploy `app.py`. See [`benchmark/README.md`](benchmark/README.md) for instructions on running local Ollama or hosted Groq evaluations.
 
 ---
 
