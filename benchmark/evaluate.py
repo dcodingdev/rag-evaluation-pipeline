@@ -1,4 +1,5 @@
-
+import sys, pathlib
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))  # repo root: config, embeddings, query
 import json
 import os
 import numpy as np
@@ -6,9 +7,9 @@ from ragas import evaluate, EvaluationDataset # pyright: ignore[reportAttributeA
 from ragas.metrics import faithfulness, answer_relevancy, context_recall
 from ragas.llms import LangchainLLMWrapper
 from ragas.embeddings import LangchainEmbeddingsWrapper
-from ragas.run_config import RunConfig         
-from langchain_community.chat_models import ChatOllama
-from langchain_community.embeddings import OllamaEmbeddings
+from ragas.run_config import RunConfig
+from langchain_ollama import ChatOllama
+from langchain_ollama import OllamaEmbeddings
 import config
 from query import answer
 
@@ -17,7 +18,7 @@ def run_eval(collection, all_chunks: list):
         collection = collection[0]
 
     testset = json.load(open(config.TESTSET_PATH))
-    rows = []
+    rows, failures, first_err = [], 0, None
     for item in testset:
         q  = item.get("user_input") or item.get("question")
         gt = item.get("reference")  or item.get("ground_truth") or ""
@@ -29,14 +30,17 @@ def run_eval(collection, all_chunks: list):
                 "user_input":         q,
                 "response":           ans,
                 "retrieved_contexts": contexts,
-                "reference":          gt if isinstance(gt, str)
-                                      else " ".join(gt) if gt else "",
+                "reference":          gt if isinstance(gt, str) else " ".join(gt) if gt else "",
             })
-        except Exception:
+        except Exception as e:
+            failures += 1
+            first_err = first_err or repr(e)
             continue
 
-    if not rows:
-        return 0, 0, 0
+    if failures:
+        print(f"  WARNING: {failures}/{len(testset)} questions failed. First error: {first_err}")
+    if not rows or len(rows) < 0.8 * len(testset):
+        raise RuntimeError(f"Too many failed questions ({failures}/{len(testset)}). First error: {first_err}")
 
     print(f"Scoring {len(rows)} rows | judge=qwen2.5:3b...")
 
@@ -68,6 +72,12 @@ def run_eval(collection, all_chunks: list):
     ar = float(df["answer_relevancy"].mean()) if "answer_relevancy" in df.columns else 0.0 # type: ignore
     cr = float(df["context_recall"].mean())   if "context_recall"   in df.columns else 0.0 # type: ignore
 
+    cols = [c for c in ("faithfulness", "answer_relevancy", "context_recall") if c in df.columns]
+    print("  NaN rows per metric:", df[cols].isna().sum().to_dict())
+    for name, v in (("faithfulness", f), ("answer_relevancy", ar), ("context_recall", cr)):
+        if np.isnan(v):
+            raise RuntimeError(f"{name} is NaN for every row: judge failed. Check Ollama and ragas logs.")
+
     print(f"\n{'='*50}")
     print(f"[{config.ITER_NAME}]")
     print(f"  Faithfulness    : {f:.3f}")
@@ -76,7 +86,7 @@ def run_eval(collection, all_chunks: list):
     print(f"{'='*50}\n")
 
     os.makedirs(config.RESULTS_DIR, exist_ok=True)
-    out_path = f"{config.RESULTS_DIR}/{config.ITER_NAME}.json"
+    out_path = os.path.join(config.RESULTS_DIR, f"{config.ITER_NAME}.json")
     with open(out_path, "w") as fout:
         json.dump({
             "iter":             config.ITER_NAME,

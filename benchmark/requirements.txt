@@ -1,0 +1,13 @@
+# For re-running the benchmark (Colab or a GPU machine with Ollama). NOT needed to deploy the app.
+pymupdf
+chromadb==1.5.9
+langchain
+langchain-community
+langchain-ollama
+langchain-text-splitters
+ragas
+datasets
+rank-bm25
+fastembed
+requests
+pandas

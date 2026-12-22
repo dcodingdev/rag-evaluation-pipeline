@@ -14,7 +14,17 @@ venv/
 .env
 .flaskenv
 
+# Mode-switch infrastructure
+.streamlit/secrets.toml
+chroma_db/
+chunks/
+
+# Do NOT ignore: prod_index/ or results_prod/
+
 # IDE and OS files (Optional but recommended)
 .vscode/
 .idea/
 .DS_Store
+
+
+!sample_docs/*.pdf

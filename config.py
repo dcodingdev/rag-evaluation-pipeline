@@ -1,32 +1,30 @@
-
 import os
 
+# ── Mode switches: the ONLY things that differ between A / C / B ─────────
+LLM_PROVIDER    = os.getenv("LLM_PROVIDER", "ollama")      # ollama | groq
+EMBED_BACKEND   = os.getenv("EMBED_BACKEND", "ollama")     # ollama | fastembed
+GROQ_MODEL      = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+GROQ_TEMP       = float(os.getenv("GROQ_TEMP", "0.3"))
+FASTEMBED_MODEL = os.getenv("FASTEMBED_MODEL", "nomic-ai/nomic-embed-text-v1.5")
+JINA_API_KEY    = os.getenv("JINA_API_KEY", "")
 
-
-# 2. Secure API Key Retrieval
-try:
-    JINA_API_KEY = os.getenv('JINA_API_KEY')
-except Exception:
-    JINA_API_KEY = "MISSING_KEY_CHECK_COLAB_SECRETS"
-
-# 3. Model & System Config
+# ── Local Ollama models (mode A, and judge in mode C) ────────────────────
 GEN_MODEL    = "llama3.2"
 JUDGE_MODEL  = "qwen2.5:3b"
 EMBED_MODEL  = "nomic-embed-text"
 OLLAMA_URL   = "http://localhost:11434"
 
-# 4. 200-Testcase Scaling Guards
-TESTSET_PATH      = "data/testset.json"
-# TESTSET_PATH = "micro_testset.json"
+# ── Paths ────────────────────────────────────────────────────────────────
+TESTSET_PATH      = os.getenv("TESTSET_PATH", "data/testset.json")
 TESTSET_SIZE      = 200
-RESULTS_DIR       = "results"
-CHROMA_DIR        = "./chroma_db"
+RESULTS_DIR       = os.getenv("RESULTS_DIR", "results")
+CHROMA_DIR        = os.getenv("CHROMA_DIR", "./chroma_db")
+CHUNKS_DIR        = os.getenv("CHUNKS_DIR", "./chunks")
 COLLECTION        = "rag_evalloop"
 RERANK_TOP_N      = 5
-RAGAS_MAX_WORKERS = 2    # Prevents local LLM overload
-RAGAS_TIMEOUT     = 120  # Gives models time to answer
-CHROMA_BATCH_SIZE = 50  # Optimized for speed without timing out
-# CHROMA_BATCH_SIZE = 20  # Drop it significantly to see if it stabilizes
+RAGAS_MAX_WORKERS = 2
+RAGAS_TIMEOUT     = 120
+CHROMA_BATCH_SIZE = 50
 
 ITERATIONS = {
     "iter_0_baseline": {
@@ -43,11 +41,11 @@ ITERATIONS = {
     },
     "iter_3_hybrid": {
         "chunking": "recursive", "chunk_size": 256,
-        "chunk_overlap": 50,     "retrieval": "hybrid",        "top_k": 15, # Reduced to avoid OOM
+        "chunk_overlap": 50,     "retrieval": "hybrid",        "top_k": 15,
     },
     "iter_4_rerank": {
         "chunking": "recursive", "chunk_size": 256,
-        "chunk_overlap": 50,     "retrieval": "hybrid_rerank", "top_k": 50, # Reranker trims to RERANK_TOP_N
+        "chunk_overlap": 50,     "retrieval": "hybrid_rerank", "top_k": 50,
     },
 }
 
@@ -71,3 +69,10 @@ def set_active_iteration(iter_name: str):
     CHUNK_OVERLAP = _cfg["chunk_overlap"]
     RETRIEVAL     = _cfg["retrieval"]
     TOP_K         = _cfg["top_k"]
+
+def index_key_for(iter_name: str) -> str:
+    c = ITERATIONS[iter_name]
+    return f"{c['chunking']}_{c['chunk_size']}_{c['chunk_overlap']}"
+
+def collection_name(key: str) -> str:
+    return f"{COLLECTION}_{key}"

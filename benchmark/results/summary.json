@@ -1,0 +1,70 @@
+{
+  "run1_local_stack": {
+    "title": "Run 1: original local stack",
+    "description": "200 synthetic questions. Generator llama3.2 (Ollama), embeddings nomic-embed-text (Ollama), judge qwen2.5:3b, RAGAS 0.2.",
+    "rows": {
+      "0 Baseline": [
+        0.426,
+        0.356,
+        0.766
+      ],
+      "1 Overlap": [
+        0.452,
+        0.321,
+        0.701
+      ],
+      "2 Small chunks": [
+        0.495,
+        0.307,
+        0.736
+      ],
+      "3 Hybrid": [
+        0.483,
+        0.323,
+        0.789
+      ],
+      "4 Reranked": [
+        0.536,
+        0.307,
+        0.790
+      ]
+    }
+  },
+  "run2_production_embeddings": {
+    "title": "Run 2: re-validated with production embeddings",
+    "description": "Same 200 questions. Local llama3.2 generator, fastembed (nomic v1.5) instead of Ollama embeddings, judge qwen2.5:3b, RAGAS 0.4.4.",
+    "rows": {
+      "0 Baseline": [
+        0.536,
+        0.499,
+        0.691
+      ],
+      "2 Small chunks": [
+        0.542,
+        0.430,
+        0.789
+      ],
+      "3 Hybrid": [
+        0.530,
+        0.477,
+        0.832
+      ],
+      "4 Reranked": [
+        0.509,
+        0.519,
+        0.825
+      ]
+    }
+  },
+  "run3_groq_spotcheck": {
+    "title": "Live generator spot-check",
+    "description": "Final pipeline only, 200 questions, generator Groq openai/gpt-oss-20b, judge qwen2.5:3b.",
+    "rows": {
+      "4 Reranked": [
+        0.545,
+        0.770,
+        0.808
+      ]
+    }
+  }
+}
